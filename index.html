@@ -1147,7 +1147,7 @@ function moveCamera(dt) {
     orb.d = orb.td;
   cam.fov += (cam.tf - cam.fov) * Math.min(1, dt * 10);
   orb.d += (orb.td - orb.d) * Math.min(1, dt * 10);
-  if (!over) {
+  if (!over && !bodyGo(dt)) {
     let f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
     if (joy) {
       f = joy.dy;
@@ -1754,7 +1754,7 @@ function frame(now) {
   }
   gl.depthMask(true);
   let px = 0, py = 0;
-  if (!locked) {
+  if (!locked && mouse[0]) {
     px = mouse[0] / innerWidth * 2 - 1;
     py = 1 - mouse[1] / innerHeight * 2;
   }
@@ -2019,20 +2019,24 @@ const BODY = {
   see: .5,          // 關節可信度，低於這個就不採用
   dead: .09,        // 身體偏離畫面中央多少才開始轉（0～0.5）
   turn: 1.1,        // 轉向最快每秒幾弧度
-  raise: .04,       // 手腕要高過肩膀多少才算舉手（畫面高度的比例）
-  hold: .35,        // 雙手舉高幾秒才擲筊
+  hand: .25,        // 手腕的可信度，低於這個就當作沒舉手
+  raise: .02,       // 手腕要高過肩膀多少才算舉手（畫面高度的比例）
+  hold: .3,         // 雙手舉高幾秒才擲筊
+  grace: .3,        // 漏抓幾秒以內不算放下
+  wait: .3,         // 單手舉幾秒才開始走
   lost: .5          // 幾秒看不到人就停下
 };
 
 /* 05_鏡頭.js 的 moveCamera 每一格讀 on、walk、turn；points 是最近一次的 33 個關節點 */
-const body = { on: false, walk: 0, turn: 0, points: null, seen: 0, both: 0, armed: true };
+const body = { on: false, walk: 0, turn: 0, points: null, seen: 0, both: 0, bothSeen: -9, one: 0, armed: true, go: null };
 
 /* 關節點 → 動作。p 是 33 點（x、y 為 0～1，未鏡像），t 是秒 */
 function bodyMove(p, t) {
   const ok = (...n) => n.every(i => p[i].visibility > BODY.see);
   if (!p || !ok(11, 12)) {
     if (t - body.seen > BODY.lost) {
-      body.walk = body.turn = body.both = 0;
+      body.walk = body.turn = body.both = body.one = 0;
+      body.armed = true;
       body.points = null;
     }
     return;
@@ -2042,21 +2046,67 @@ function bodyMove(p, t) {
   const x = .5 - (p[11].x + p[12].x) / 2;                                  // 人往自己的右邊站＝正
   const k = clamp((Math.abs(x) - BODY.dead) / .22, 0, 1);
   body.turn = Math.sign(x) * k * BODY.turn;
-  const up = (wrist, shoulder) => ok(wrist) && p[wrist].y < p[shoulder].y - BODY.raise;
+  // 手舉高時手腕常貼著畫面邊緣、可信度變低，所以舉手的門檻放寬
+  const up = (wrist, shoulder) => p[wrist].visibility > BODY.hand && p[wrist].y < p[shoulder].y - BODY.raise;
   const left = up(15, 11), right = up(16, 12);
-  body.walk = left === right ? 0 : right ? .7 : -.6;
-  if (!(left && right)) {
-    body.both = 0;
-    body.armed = true;
-  }
-  else {
+  if (left && right) {
+    body.walk = 0;
+    body.one = 0;
+    body.bothSeen = t;
     body.both ||= t;
     if (body.armed && t - body.both >= BODY.hold) {
       body.armed = false;
-      throwBlocks();                                                       // 不在供桌前會自動略過
+      bodyThrow();
     }
+    return;
   }
+  if (t - body.bothSeen < BODY.grace)                                      // 偶爾漏抓一兩格不算放下
+    return;
+  body.both = 0;
+  body.armed = true;
+  if (left === right) {
+    body.walk = body.one = 0;
+    return;
+  }
+  body.one ||= t;                                                          // 單手舉一下下才走，免得雙手舉高前先走開
+  body.walk = t - body.one < BODY.wait ? 0 : right ? .7 : -.6;
 }
+
+/* 擲筊：不在供桌前就先走過去再擲；已經擲出就撿回 */
+const ALTAR = { x: .75, y: 1.9, yaw: 0, pitch: -.68 };                  // 剛好不碰到單人椅；看低一點才看得到筊落地
+function bodyThrow() {
+  if (mode === 3 || body.go)
+    return;
+  if (over) {
+    over = false;
+    ui();
+  }
+  if (cast) {
+    throwBlocks();
+    return;
+  }
+  const turn = Math.atan2(Math.sin(ALTAR.yaw - cam.yaw), Math.cos(ALTAR.yaw - cam.yaw));
+  body.go = { k: 0, x: cam.x, y: cam.y, yaw: cam.yaw, pitch: cam.pitch, turn, time: .5 + Math.hypot(cam.x - ALTAR.x, cam.y - ALTAR.y) * .25 };
+}
+/* moveCamera 每一格呼叫；正在走向供桌時回傳 true */
+function bodyGo(dt) {
+  const g = body.go;
+  if (!g)
+    return false;
+  g.k = Math.min(1, g.k + dt / g.time);
+  const e = g.k * g.k * (3 - 2 * g.k);
+  cam.x = g.x + (ALTAR.x - g.x) * e;
+  cam.y = g.y + (ALTAR.y - g.y) * e;
+  cam.yaw = g.yaw + g.turn * e;
+  cam.pitch = g.pitch + (ALTAR.pitch - g.pitch) * e;
+  vel = [0, 0];
+  if (g.k === 1) {
+    body.go = null;
+    throwBlocks();
+  }
+  return true;
+}
+const bodyHelp = () => "站到左右邊　轉向\n舉右手　前進　　舉左手　後退\n" + (mode === 3 ? "擲筊請切到白天、夜晚或頭七" : body.both ? "雙手舉高中" : cast?.done ? cast.result + "　雙手再舉高　撿回" : "雙手舉高過肩　擲筊");
 
 /* ───── 左上角的小畫面 */
 const bodyBox = document.createElement("div");
@@ -2111,7 +2161,7 @@ function stopBody() {
   clearInterval(bodyTimer);
   bodyVideo.srcObject?.getTracks().forEach(k => k.stop());
   bodyVideo.srcObject = null;
-  Object.assign(body, { on: false, walk: 0, turn: 0, points: null, both: 0, armed: true });
+  Object.assign(body, { on: false, walk: 0, turn: 0, points: null, both: 0, bothSeen: -9, one: 0, armed: true, go: null });
   bodyButton.textContent = "MediaPipe 關";
 }
 
@@ -2144,7 +2194,7 @@ async function startBody() {
       bodyMove(p, now / 1000);
       drawBody(p, finder.lines);
       dispatchEvent(new CustomEvent("pose", { detail: p }));               // 其他程式可以用 addEventListener("pose", e => e.detail) 接關節點
-      say(!p ? "看不到人，請退後一點" : "站到左右邊　轉向\n舉右手　前進　　舉左手　後退" + (nearAltar() ? "\n雙手舉高　擲筊／撿回" : ""));
+      say(!p ? "看不到人，請退後一點" : bodyHelp());
     }, 1000 / BODY.fps);
   }
   catch (e) {
