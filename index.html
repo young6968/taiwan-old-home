@@ -22,7 +22,8 @@
   #cast button:disabled{cursor:default}
   #dot{left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#fff;opacity:.7;pointer-events:none}
   #proj{left:50%;bottom:8px;transform:translateX(-50%);white-space:nowrap}
-  @media(max-width:900px){#proj{bottom:42px;white-space:normal;width:96vw;text-align:center}#help{bottom:112px}}
+  @media(max-width:480px){#tools{bottom:auto;top:8px}#pjinfo{top:48px!important}}
+  @media(max-width:1080px){#proj{bottom:46px;white-space:normal;width:96vw;text-align:center}#help{bottom:112px}}
   #load{left:50%;top:50%;transform:translate(-50%,-50%);font-size:18px;letter-spacing:.2em;white-space:nowrap}
   /* 只動透明度：載入時主執行緒忙碌，合成器仍會照常播放 */
   #load i{font-style:normal;display:inline-block;opacity:0;will-change:opacity;animation:k1 3s infinite}
@@ -1152,7 +1153,7 @@ function moveCamera(dt) {
       f = joy.dy;
       s = joy.dx;
     }
-    if (body.on) {                       // 體感（11_體感.js）
+    if (body.on) {                       // MediaPipe（11_MediaPipe.js）
       f += body.walk;
       cam.yaw += body.turn * dt;
     }
@@ -2003,10 +2004,10 @@ return{hit:(x,y)=>Math.abs(x)>HX-.30-R||Math.abs(y)>HY-.12-R||BOX.some(b=>x>b[0]
 })();
 
 </script>
-<!-- 11_體感.js -->
+<!-- 11_MediaPipe.js -->
 <script>
 "use strict";
-/* 體感：Google MediaPipe Pose Landmarker（開源，Apache-2.0）用網路攝影機偵測 33 個關節點
+/* Google MediaPipe Pose Landmarker（開源，Apache-2.0）用網路攝影機偵測 33 個關節點
    影像只在這台電腦的瀏覽器裡計算，不會上傳；第一次開啟要連網下載偵測程式和模型（模型約 6 MB）
    關節編號：0 鼻　11 左肩　12 右肩　13／14 手肘　15 左腕　16 右腕　23／24 髖　25／26 膝　27／28 踝 */
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0";
@@ -2111,13 +2112,13 @@ function stopBody() {
   bodyVideo.srcObject?.getTracks().forEach(k => k.stop());
   bodyVideo.srcObject = null;
   Object.assign(body, { on: false, walk: 0, turn: 0, points: null, both: 0, armed: true });
-  bodyButton.textContent = "體感 關";
+  bodyButton.textContent = "MediaPipe 關";
 }
 
 async function startBody() {
   const run = ++bodyRun;                                                   // 載入途中又按關閉時，用來作廢這一次
   bodyBox.hidden = false;
-  bodyButton.textContent = "體感 開";
+  bodyButton.textContent = "MediaPipe 開";
   body.on = true;
   try {
     say("請允許使用攝影機");
@@ -2150,7 +2151,7 @@ async function startBody() {
     if (run !== bodyRun)
       return;
     stopBody();
-    say(e.name === "NotAllowedError" ? "沒有取得攝影機權限" : e.name === "NotFoundError" ? "找不到攝影機" : "體感無法啟動：" + e.message);
+    say(e.name === "NotAllowedError" ? "沒有取得攝影機權限" : e.name === "NotFoundError" ? "找不到攝影機" : "MediaPipe 無法啟動：" + e.message);
     setTimeout(() => {
       if (!body.on)
         bodyBox.hidden = true;
@@ -2160,7 +2161,7 @@ async function startBody() {
 
 const bodyButton = document.createElement("button");
 bodyButton.id = "bodyToggle";
-bodyButton.textContent = "體感 關";
+bodyButton.textContent = "MediaPipe 關";
 const toggleBody = () => {
   if (body.on) {
     stopBody();
